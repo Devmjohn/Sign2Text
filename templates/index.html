@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+
+<head>
+    <meta charset="utf-8" />
+    <title>Sign Language Translator</title>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <meta content="Real-time Sign Language Translator using MediaPipe & Machine Learning" name="description" />
+
+    <!-- Favicon & App Icons -->
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo/sign2text-logo-dark.svg') }}" />
+    <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='logo/sign2text-logo-64.png') }}" />
+    <link rel="shortcut icon" href="{{ url_for('static', filename='logo/favicon.ico') }}" />
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='logo/apple-touch-icon.png') }}" />
+
+    <!-- Google Web Fonts: Outfit & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+    <!-- FontAwesome 6 & Bootstrap Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet" />
+
+    <!-- Bootstrap 5.3 Stylesheet -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
+
+    <!-- Main Application Stylesheet -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+
+<body>
+    <!-- Copied Alert Toast -->
+    <div id="copiedToast" class="copied-toast">
+        <i class="fas fa-check-circle me-1"></i> Copied to Clipboard!
+    </div>
+
+    <!-- ---------------- APP HEADER ---------------- -->
+    <header class="app-header">
+        <div class="header-content">
+            <!-- Left: Logo & Brand Title -->
+            <div class="brand-logo-group">
+                <img src="{{ url_for('static', filename='logo/sign2text-logo-dark.svg') }}" alt="Sign2Text Logo" class="brand-logo-img" width="38" height="38" />
+                <h1 class="brand-title">Sign Language <span class="brand-accent">Translator</span></h1>
+            </div>
+
+            <!-- Right: Controls (Camera Toggle, Divider, Sign Guide, Theme Switcher) -->
+            <div class="header-actions">
+                <!-- Turn On / Off Camera Pill Button -->
+                <button type="button" id="btnCamPower" class="btn-top-camera" onclick="toggleCameraPower()">
+                    <i class="fas fa-camera"></i>
+                    <span id="btnCamPowerText">Turn On Camera</span>
+                </button>
+
+                <!-- Vertical Divider -->
+                <div class="header-divider"></div>
+
+                <!-- Sign Guide Pill Button -->
+                <button type="button" class="btn-sign-guide" id="btnSignGuide" onclick="openSignGuideModal()" data-bs-toggle="modal" data-bs-target="#signGuideModal" title="Open ASL Reference Guide">
+                    <svg class="book-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;">
+                        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                    </svg>
+                    <span>Sign Guide</span>
+                </button>
+
+                <!-- Light / Dark Mode Toggle Pill -->
+                <div class="theme-toggle-pill" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle Light / Dark Mode">
+                    <i class="fas fa-sun theme-icon-sun"></i>
+                    <i class="fas fa-moon theme-icon-moon"></i>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ---------------- MAIN WORKSPACE ---------------- -->
+    <main class="main-workspace">
+        <div class="layout-grid">
+
+            <!-- LEFT COLUMN: CAMERA FEED -->
+            <div class="camera-card">
+                <div class="camera-viewport" id="cameraWrapper">
+                    <!-- Browser Native Video Element -->
+                    <video id="webcamVideo" class="mirrored" autoplay playsinline muted style="display: none;"></video>
+
+                    <!-- Server MJPEG Image Element -->
+                    <img id="serverMjpegFeed" src="" alt="Live Stream" style="display: none;" />
+
+                    <!-- Interactive Canvas Overlay for Skeleton Drawing -->
+                    <canvas id="overlayCanvas" class="landmarks-canvas"></canvas>
+
+                    <!-- Processing Canvas for Grabbing Frames (640x480) -->
+                    <canvas id="captureCanvas" style="display: none;" width="640" height="480"></canvas>
+
+                    <!-- Camera OFF Placeholder with Corner Reticle Brackets -->
+                    <div id="cameraOffPlaceholder" class="camera-off-placeholder">
+                        <div class="reticle-frame">
+                            <div class="reticle-bracket reticle-tl"></div>
+                            <div class="reticle-bracket reticle-tr"></div>
+                            <div class="reticle-bracket reticle-bl"></div>
+                            <div class="reticle-bracket reticle-br"></div>
+
+                            <div class="reticle-center-content">
+                                <i class="fa-regular fa-hand reticle-hand-icon"></i>
+                                <div class="reticle-instruction-text">
+                                    Turn on the camera<br>from the top to start
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Live status chip (visible only when camera is active) -->
+                    <div class="camera-live-chip" id="cameraLiveChip" style="display: none;">
+                        <span class="pulsing-dot" id="liveDot"></span>
+                        <span id="cameraStatusText">LIVE TRACKING</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT COLUMN: RECOGNITION HUD & OUTPUT TEXT -->
+            <div class="right-column-stack">
+
+                <!-- 1. CURRENT SIGN CARD -->
+                <div class="hud-card">
+                    <div class="hud-card-header">
+                        <h2 class="hud-card-title">
+                            <i class="fa-solid fa-hand"></i> Current Sign
+                        </h2>
+                        <!-- Discreet category badge -->
+                        <span class="badge" id="categoryBadge" style="font-size: 0.72rem; color: var(--text-muted); background: var(--btn-secondary-bg); border: 1px solid var(--border-color);">
+                            A-Z Letter
+                        </span>
+                    </div>
+
+                    <!-- Inner Soft Blue Sign Box -->
+                    <div class="sign-preview-box" id="signDisplayCard">
+                        <div class="live-sign-text" id="liveSignText">Hello</div>
+                        <div class="confidence-badge-pill" id="confidenceValue">92%</div>
+
+                        <!-- Progress hold meter line -->
+                        <div class="sign-hold-line" id="holdMeterBar"></div>
+                    </div>
+                </div>
+
+                <!-- 2. OUTPUT TEXT CARD -->
+                <div class="output-card">
+                    <div class="output-card-header">
+                        <h2 class="output-card-title">
+                            <i class="fa-regular fa-file-lines"></i> Output Text
+                        </h2>
+
+                        <!-- Clear All Button -->
+                        <button type="button" class="btn-clear-all" onclick="clearSentence()" title="Clear translated text">
+                            <i class="fa-regular fa-trash-can"></i> Clear All
+                        </button>
+                    </div>
+
+                    <!-- Inner Output Box -->
+                    <div class="output-text-container">
+                        <!-- Top-Right Copy Button -->
+                        <button type="button" class="btn-copy-floating" onclick="copySentence()" title="Copy text to clipboard">
+                            <i class="fa-regular fa-copy"></i>
+                        </button>
+
+                        <!-- Sentence Textarea -->
+                        <textarea id="sentenceInput" class="output-textarea" placeholder="Hello" rows="3"></textarea>
+
+                        <!-- Bottom Row: Char count & Trio Buttons -->
+                        <div class="output-bottom-bar">
+                            <div class="output-status-text" id="charCountBadge">
+                                <!-- Character and word metrics -->
+                            </div>
+
+                            <!-- Trio Buttons: Backspace, Space (blue), Return/Speak -->
+                            <div class="output-trio-group">
+                                <!-- Backspace -->
+                                <button type="button" class="btn-trio" onclick="backspace()" title="Backspace">
+                                    <i class="fa-solid fa-delete-left"></i>
+                                </button>
+
+                                <!-- Space (Solid Blue) -->
+                                <button type="button" class="btn-trio btn-trio-space" onclick="addSpace()" title="Space">
+                                    <i class="fa-solid fa-minus" style="font-size: 1.15rem; font-weight: 900;"></i>
+                                </button>
+
+                                <!-- Return / Speak Sentence -->
+                                <button type="button" class="btn-trio" onclick="speakSentence()" title="Speak translated text">
+                                    <span style="font-size: 1.25rem; font-weight: 700; line-height: 1;">↵</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+    </main>
+
+    <!-- ---------------- FLOATING SETTINGS BUBBLE (SOLE BUTTON AT BOTTOM-RIGHT) ---------------- -->
+    <button type="button" class="fab-settings-bubble" id="btnFabSettings" onclick="openSettingsModal()" data-bs-toggle="modal" data-bs-target="#settingsModal" title="Studio & Speech Settings">
+        <i class="fa-solid fa-gear"></i>
+    </button>
+
+    <!-- ---------------- STUDIO & SPEECH SETTINGS MODAL ---------------- -->
+    <div class="modal fade" id="settingsModal" tabindex="-1" aria-labelledby="settingsModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-md">
+            <div class="modal-content">
+                <div class="modal-header pb-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="d-flex align-items-center justify-content-center bg-primary rounded-3 text-white" style="width: 36px; height: 36px;">
+                            <i class="fas fa-sliders fs-6"></i>
+                        </div>
+                        <div>
+                            <h5 class="modal-title font-weight-bold mb-0" id="settingsModalLabel">Studio & Speech Settings</h5>
+                            <span class="small" style="color: var(--text-muted)">Configure sign auto-registration & voice options</span>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+
+                <div class="modal-body p-4">
+                    <!-- Setting 1: Auto-Append Mode -->
+                    <div class="p-3 rounded-3 mb-3" style="background: var(--btn-secondary-bg); border: 1px solid var(--border-color);">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <div class="font-weight-bold d-flex align-items-center gap-2" style="color: var(--text-heading)">
+                                    <i class="fas fa-magic text-success"></i>
+                                    <span>Auto-Append Signs</span>
+                                </div>
+                                <div class="small mt-1" style="color: var(--text-muted)">
+                                    Automatically commits signs to your sentence after holding steadily for 1.0 second.
+                                </div>
+                            </div>
+                            <div class="form-check form-switch m-0 fs-5">
+                                <input class="form-check-input" type="checkbox" id="autoAppendSwitch" checked style="cursor: pointer;">
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center justify-content-between pt-2 border-top" style="border-color: var(--border-color) !important;">
+                            <span class="small" style="color: var(--text-muted)">Trigger Condition</span>
+                            <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25">1.0s Steady Hold</span>
+                        </div>
+                    </div>
+
+                    <!-- Setting 2: Auto-Speak Words Mode -->
+                    <div class="p-3 rounded-3 mb-3" style="background: var(--btn-secondary-bg); border: 1px solid var(--border-color);">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <div class="font-weight-bold d-flex align-items-center gap-2" style="color: var(--text-heading)">
+                                    <i class="fas fa-volume-high text-primary"></i>
+                                    <span>Auto-Speak Words</span>
+                                </div>
+                                <div class="small mt-1" style="color: var(--text-muted)">
+                                    Pronounces completed words upon pause instead of spelling individual letters.
+                                </div>
+                            </div>
+                            <div class="form-check form-switch m-0 fs-5">
+                                <input class="form-check-input" type="checkbox" id="autoSpeakSwitch" checked style="cursor: pointer;">
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center justify-content-between pt-2 border-top" style="border-color: var(--border-color) !important;">
+                            <span class="small" style="color: var(--text-muted)">Speech Engine</span>
+                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25">Web Speech API</span>
+                        </div>
+                    </div>
+
+                    <!-- Setting 3: Easter Egg -->
+                    <div class="p-3 rounded-3 mb-3" style="background: var(--btn-secondary-bg); border: 1px solid var(--border-color);">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div class="font-weight-bold d-flex align-items-center gap-2" style="color: var(--text-heading)">
+                                <i class="fas fa-wand-magic-sparkles text-warning"></i>
+                                <span>Easter Egg</span>
+                            </div>
+                            <div class="form-check form-switch m-0 fs-5">
+                                <input class="form-check-input" type="checkbox" id="easterEggSwitch" checked style="cursor: pointer;">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Setting 4: Text-to-Speech Voice Preference -->
+                    <div class="p-3 rounded-3" style="background: var(--btn-secondary-bg); border: 1px solid var(--border-color);">
+                        <label class="font-weight-bold d-flex align-items-center gap-2 mb-2" for="settingsVoiceSelect" style="color: var(--text-heading)">
+                            <i class="fas fa-microphone text-warning"></i>
+                            <span>Text-to-Speech Voice</span>
+                        </label>
+                        <select id="settingsVoiceSelect" class="form-select form-select-sm mb-3">
+                            <option value="">Default Voice</option>
+                        </select>
+                        <div class="d-flex justify-content-between align-items-center pt-2 border-top" style="border-color: var(--border-color) !important;">
+                            <span class="small" style="color: var(--text-muted)">Sample Voice</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="testVoiceSpeech()">
+                                <i class="fas fa-play me-1"></i> Test Voice
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-sm btn-primary rounded-pill px-4 font-weight-bold" data-bs-dismiss="modal">
+                        Done
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ---------------- SIGN REFERENCE GUIDE MODAL ---------------- -->
+    <div class="modal fade" id="signGuideModal" tabindex="-1" aria-labelledby="signGuideModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header pb-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <svg class="book-icon text-primary" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                        </svg>
+                        <h5 class="modal-title font-weight-bold mb-0" id="signGuideModalLabel">ASL Reference Guide</h5>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+
+                <div class="modal-body p-4">
+                    <!-- Nav Tabs -->
+                    <div class="d-flex justify-content-center gap-2 mb-3">
+                        <button type="button" class="pill-tab active" id="tabChart1" onclick="switchGuideTab(0)">
+                            <i class="fas fa-font me-1"></i> ASL Alphabets (A - Z)
+                        </button>
+                        <button type="button" class="pill-tab" id="tabChart2" onclick="switchGuideTab(1)">
+                            <i class="fas fa-hands me-1"></i> Signs & Gestures Guide
+                        </button>
+                    </div>
+
+                    <!-- Image Frame -->
+                    <div class="guide-image-frame">
+                        <img id="guideImg" src="/local_image/Alphabets.png" alt="Sign Reference Chart" />
+                        <div class="mt-2 font-weight-bold" id="guideImgTitle" style="color: var(--primary-blue)">
+                            ASL Complete Alphabet Reference Chart (A - Z)
+                        </div>
+                    </div>
+
+                    <div class="mt-3 text-center">
+                        <div class="small font-weight-bold" style="color: var(--text-muted)">
+                            <i class="fas fa-layer-group me-1 text-primary"></i> 41 Signs supported in real time
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-sm btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden elements required by existing JS logic so all handlers run cleanly -->
+    <div style="display: none;">
+        <span id="handPresenceBadge"></span>
+        <div id="confidenceBar"></div>
+        <div id="altCandidatesBox"></div>
+        <span id="spokenWordBadge"></span>
+        <span id="speakBtnText"></span>
+        <span id="audioWave"></span>
+    </div>
+
+    <!-- Bootstrap 5 & Socket.io JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+
+    <!-- Main Application JavaScript -->
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+
+</html>
