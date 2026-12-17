@@ -4,7 +4,7 @@
 
 <h1>Sign2Text</h1>
 
-<hr />
+
 
 <h3>Real-time American Sign Language (ASL) to text and speech translator for web and desktop.</h3>
 
